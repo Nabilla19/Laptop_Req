@@ -12,6 +12,7 @@
 import { NextRequest } from "next/server";
 import Papa from "papaparse";
 import { prisma } from "@/lib/prisma";
+import { hashPassword, requireAdmin } from "@/lib/auth";
 import {
   parseDataset,
   type RawLaptopRow,
@@ -19,7 +20,10 @@ import {
 import { DEFAULT_CRITERIA, WEIGHT_PRESETS } from "@/lib/constants";
 
 export async function POST(request: NextRequest) {
-  // Proteksi minimal: cek secret di header atau query param
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
+  // Proteksi minimal tambahan: cek secret di header atau query param jika diset
   const secret =
     request.headers.get("x-seed-secret") ??
     new URL(request.url).searchParams.get("secret");
@@ -120,6 +124,22 @@ export async function POST(request: NextRequest) {
           label: preset.label,
           description: preset.description,
           weights: JSON.stringify(preset.weights),
+        },
+      });
+    }
+
+    // ─── 5b. Pastikan ada minimal 1 akun Admin di DB ──────────────────────────
+    const adminCount = await prisma.adminUser.count();
+    if (adminCount === 0) {
+      const defaultUser = process.env.ADMIN_USERNAME || "admin";
+      const defaultPass = process.env.ADMIN_PASSWORD || "admin123";
+      await prisma.adminUser.create({
+        data: {
+          username: defaultUser,
+          name: "Administrator SPK",
+          passwordHash: hashPassword(defaultPass),
+          role: "admin",
+          isActive: true,
         },
       });
     }
@@ -258,8 +278,11 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// Informasi endpoint
+// Informasi endpoint (khusus Admin)
 export async function GET() {
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   return Response.json({
     endpoint: "POST /api/seed",
     description:

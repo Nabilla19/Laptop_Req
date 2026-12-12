@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
+import { useRole } from "./RoleContext";
 import {
   LayoutDashboard,
   Laptop,
@@ -16,22 +17,29 @@ import {
   ChevronLeft,
   ChevronRight,
   Circle,
+  ShieldCheck,
+  User,
+  LogIn,
+  LogOut,
 } from "lucide-react";
 
 const navItems = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/laptops", label: "Data Laptop", icon: Laptop },
-  { href: "/criteria", label: "Kriteria SAW", icon: SlidersHorizontal },
-  { href: "/recommendation", label: "Rekomendasi", icon: Star },
-  { href: "/history", label: "Riwayat", icon: Clock },
-  { href: "/reports", label: "Laporan", icon: BarChart2 },
-  { href: "/settings", label: "Pengaturan", icon: Settings },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, adminOnly: false },
+  { href: "/laptops", label: "Data Laptop", icon: Laptop, adminOnly: false },
+  { href: "/criteria", label: "Kriteria SAW", icon: SlidersHorizontal, adminOnly: true },
+  { href: "/recommendation", label: "Rekomendasi", icon: Star, adminOnly: false },
+  { href: "/history", label: "Riwayat", icon: Clock, adminOnly: false },
+  { href: "/reports", label: "Laporan", icon: BarChart2, adminOnly: true },
+  { href: "/settings", label: "Pengaturan", icon: Settings, adminOnly: true },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { isAdmin, username } = useRole();
   const [isOpen, setIsOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -43,6 +51,19 @@ export default function Sidebar() {
     window.addEventListener("resize", checkMobile);
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
+
+  const visibleNavItems = navItems.filter((item) => !item.adminOnly || isAdmin);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      router.push("/dashboard");
+      router.refresh();
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   return (
     <>
@@ -101,12 +122,12 @@ export default function Sidebar() {
         <nav className="flex-1 overflow-y-auto p-3 space-y-1">
           {isOpen && (
             <p className="font-['Space_Grotesk',sans-serif] text-[11px] font-bold uppercase tracking-wider text-[#666666] px-3 pt-2 pb-1">
-              Navigasi Utama
+              {isAdmin ? "Menu Administrator" : "Navigasi Guest"}
             </p>
           )}
 
           <div className="space-y-1.5">
-            {navItems.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive =
                 pathname === item.href ||
@@ -141,32 +162,79 @@ export default function Sidebar() {
           </div>
         </nav>
 
-        {/* System Info Widget */}
+        {/* Role & Auth Footer Widget */}
         <div className="p-3 border-t-2 border-[#171717] bg-[#F8F7F2]">
           <div className={`bg-[#FFFFFF] border-2 border-[#171717] shadow-[3px_3px_0px_#171717] rounded-[6px] p-3 ${!isOpen && "lg:p-2 lg:text-center"}`}>
-            {isOpen ? (
-              <>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-['Space_Grotesk',sans-serif] text-[10px] font-bold uppercase tracking-wider text-[#666666]">
-                    Status Sistem
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-2 h-2 bg-[#B8E0D2] border border-[#171717] rounded-full animate-pulse" />
-                    <span className="font-['Space_Grotesk',sans-serif] text-[10px] font-bold text-[#171717]">AKTIF</span>
+            {isOpen || isMobile ? (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      className={`w-7 h-7 border border-[#171717] rounded-[4px] flex items-center justify-center shrink-0 ${
+                        isAdmin ? "bg-[#C9B8F5]" : "bg-[#B8E0D2]"
+                      }`}
+                    >
+                      {isAdmin ? <ShieldCheck size={14} strokeWidth={2.5} /> : <User size={14} strokeWidth={2.5} />}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-['Space_Grotesk',sans-serif] text-[10px] font-bold uppercase tracking-wider text-[#666666]">
+                        Role Aktif
+                      </p>
+                      <p className="font-['Space_Grotesk',sans-serif] font-extrabold text-xs text-[#171717] truncate">
+                        {isAdmin ? `Admin (${username})` : "Guest (Publik)"}
+                      </p>
+                    </div>
                   </div>
+                  <span
+                    className={`font-['Space_Grotesk',sans-serif] text-[9px] font-bold px-1.5 py-0.5 border border-[#171717] rounded-[3px] uppercase ${
+                      isAdmin ? "bg-[#C9B8F5]" : "bg-[#EAE8E1]"
+                    }`}
+                  >
+                    {isAdmin ? "All CRUD" : "Read"}
+                  </span>
                 </div>
-                <p className="font-['Space_Grotesk',sans-serif] font-bold text-xs text-[#171717]">
-                  Simple Additive Weighting
-                </p>
-                <div className="mt-2 pt-2 border-t border-[#EAE8E1] flex items-center justify-between text-[10px] text-[#666666] font-medium">
-                  <span>5 Kriteria</span>
-                  <span className="font-bold text-[#171717]">Dataset Kaggle</span>
-                </div>
-              </>
+
+                {isAdmin ? (
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    disabled={loggingOut}
+                    className="neo-btn-coral w-full py-1.5 px-3 text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <LogOut size={13} strokeWidth={2.5} />
+                    <span>{loggingOut ? "Keluar..." : "Logout Admin"}</span>
+                  </button>
+                ) : (
+                  <Link
+                    href="/login"
+                    onClick={() => isMobile && setIsOpen(false)}
+                    className="neo-btn-primary w-full py-1.5 px-3 text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <LogIn size={13} strokeWidth={2.5} />
+                    <span>Login Admin</span>
+                  </Link>
+                )}
+              </div>
             ) : (
-              <div className="hidden lg:flex flex-col items-center gap-1">
-                <span className="font-['Space_Grotesk',sans-serif] text-[#171717] font-black text-xs">SAW</span>
-                <div className="w-2 h-2 bg-[#B8E0D2] border border-[#171717] rounded-full animate-pulse" />
+              <div className="hidden lg:flex flex-col items-center gap-1.5">
+                {isAdmin ? (
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    title="Logout Admin"
+                    className="w-8 h-8 bg-[#FF9B85] border border-[#171717] rounded-[4px] flex items-center justify-center"
+                  >
+                    <LogOut size={14} strokeWidth={2.5} />
+                  </button>
+                ) : (
+                  <Link
+                    href="/login"
+                    title="Login Admin"
+                    className="w-8 h-8 bg-[#171717] text-[#FFFFFF] border border-[#171717] rounded-[4px] flex items-center justify-center"
+                  >
+                    <LogIn size={14} strokeWidth={2.5} />
+                  </Link>
+                )}
               </div>
             )}
           </div>

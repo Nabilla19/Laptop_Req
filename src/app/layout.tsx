@@ -24,8 +24,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="id"
       className={`${spaceGrotesk.variable} ${inter.variable} h-full`}
+      suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col bg-[var(--color-bg)] antialiased">
+      <body className="min-h-full flex flex-col bg-[var(--color-bg)] antialiased" suppressHydrationWarning>
         {children}
       </body>
     </html>

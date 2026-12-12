@@ -98,3 +98,9 @@ model ImportBatch {
   failedRows String?
   createdAt  DateTime @default(now())
 }
+
+model playing_with_neon {
+  id    Int    @id @default(autoincrement())
+  name  String
+  value Float? @db.Real
+}

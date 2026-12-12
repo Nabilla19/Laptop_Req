@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { scoreCPU } from "@/lib/data-parser";
+import { requireAdmin } from "@/lib/auth";
 
 export async function GET(
   _request: NextRequest,
@@ -23,34 +24,50 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   try {
     const { id } = await params;
     const body = await request.json();
 
-    // Hitung ulang skor CPU jika CPU berubah
-    let cpuScore = body.cpuScore;
-    let cpuScoreMethod = body.cpuScoreMethod;
-    if (body.cpu !== undefined) {
+    let cpuScore =
+      body.cpuScore !== undefined && body.cpuScore !== "" && body.cpuScore !== null
+        ? parseInt(body.cpuScore)
+        : undefined;
+    let cpuScoreMethod = body.cpuScoreMethod ?? undefined;
+
+    if (body.cpu !== undefined && cpuScore === undefined) {
       const result = scoreCPU(body.cpu);
       cpuScore = result.score;
       cpuScoreMethod = result.method;
     }
 
+    const inches =
+      body.inches === "" || body.inches === null
+        ? null
+        : body.inches !== undefined
+        ? parseFloat(body.inches)
+        : undefined;
+
     const laptop = await prisma.laptop.update({
       where: { id },
       data: {
-        company: body.company,
-        product: body.product,
-        typeName: body.typeName ?? null,
-        inches: body.inches !== undefined ? parseFloat(body.inches) : undefined,
-        screenResolution: body.screenResolution ?? null,
-        cpu: body.cpu ?? null,
+        company: body.company ? String(body.company).trim() : undefined,
+        product: body.product ? String(body.product).trim() : undefined,
+        typeName: body.typeName !== undefined ? (String(body.typeName).trim() || null) : undefined,
+        inches: inches !== undefined && !Number.isNaN(inches) ? inches : inches === null ? null : undefined,
+        screenResolution:
+          body.screenResolution !== undefined
+            ? String(body.screenResolution).trim() || null
+            : undefined,
+        cpu: body.cpu !== undefined ? (String(body.cpu).trim() || null) : undefined,
         ram: body.ram !== undefined ? parseInt(body.ram) : undefined,
-        memory: body.memory ?? null,
+        memory: body.memory !== undefined ? (String(body.memory).trim() || null) : undefined,
         storageGb: body.storageGb !== undefined ? parseInt(body.storageGb) : undefined,
         storageTypes: body.storageTypes ?? undefined,
-        gpu: body.gpu ?? null,
-        opSys: body.opSys ?? null,
+        gpu: body.gpu !== undefined ? (String(body.gpu).trim() || null) : undefined,
+        opSys: body.opSys !== undefined ? (String(body.opSys).trim() || null) : undefined,
         weight: body.weight !== undefined ? parseFloat(body.weight) : undefined,
         priceEuros: body.priceEuros !== undefined ? parseFloat(body.priceEuros) : undefined,
         cpuScore,
@@ -69,6 +86,9 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   try {
     const { id } = await params;
     await prisma.laptop.delete({ where: { id } });
