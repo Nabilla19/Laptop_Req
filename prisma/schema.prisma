@@ -104,3 +104,15 @@ model playing_with_neon {
   name  String
   value Float? @db.Real
 }
+
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  name         String
+  passwordHash String
+  role         String   @default("admin")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
