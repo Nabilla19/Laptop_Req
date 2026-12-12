@@ -1,22 +1,12 @@
-/**
- * GET /api/history
- * Ambil daftar riwayat rekomendasi dengan detail item.
- *
- * GET /api/history/[id]
- * Ambil satu riwayat lengkap berdasarkan ID.
- *
- * DELETE /api/history/[id]
- * Hapus satu riwayat (cascade delete items).
- */
-
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get("page") ?? "1");
-    const limit = parseInt(searchParams.get("limit") ?? "10");
+    const page = Math.max(1, parseInt(searchParams.get("page") ?? "1") || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") ?? "10") || 10));
     const skip = (page - 1) * limit;
 
     const [histories, total] = await Promise.all([
@@ -26,7 +16,7 @@ export async function GET(request: NextRequest) {
         orderBy: { calculatedAt: "desc" },
         include: {
           items: {
-            take: 5,
+            take: 10,
             orderBy: { rank: "asc" },
             include: {
               laptop: {
@@ -35,6 +25,7 @@ export async function GET(request: NextRequest) {
                   product: true,
                   priceEuros: true,
                   ram: true,
+                  storageGb: true,
                   weight: true,
                   cpuScore: true,
                 },
@@ -65,6 +56,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");

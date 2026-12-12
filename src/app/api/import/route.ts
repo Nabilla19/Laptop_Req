@@ -10,12 +10,16 @@
 import { NextRequest } from "next/server";
 import Papa from "papaparse";
 import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/auth";
 import {
   parseDataset,
   type RawLaptopRow,
 } from "@/lib/data-parser";
 
 export async function POST(request: NextRequest) {
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   try {
     // ─── 1. Baca multipart form data ─────────────────────────────────────────
     let formData: FormData;
@@ -232,8 +236,16 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// Info endpoint
+// Info endpoint + daftar batch import terbaru (khusus Admin)
 export async function GET() {
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
+  const batches = await prisma.importBatch.findMany({
+    take: 10,
+    orderBy: { createdAt: "desc" },
+  });
+
   return Response.json({
     endpoint: "POST /api/import",
     description:
@@ -257,5 +269,6 @@ export async function GET() {
       maxFileSize: "10 MB",
       format: ".csv",
     },
+    batches,
   });
 }

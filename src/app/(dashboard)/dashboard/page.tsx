@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRole } from "../components/RoleContext";
+import { DEFAULT_CRITERIA } from "@/lib/constants";
 import {
   Laptop,
   Tag,
@@ -16,6 +18,8 @@ import {
   HardDrive,
   Weight,
   MemoryStick,
+  Settings,
+  ShieldCheck,
 } from "lucide-react";
 
 interface Stats {
@@ -25,27 +29,51 @@ interface Stats {
   totalHistory: number;
 }
 
+interface CriteriaItem {
+  code: string;
+  name: string;
+  weight: number;
+  attrType: string;
+  description: string | null;
+}
+
+const CRITERIA_ICONS: Record<string, React.ComponentType<{ size?: number; strokeWidth?: number }>> = {
+  C1: DollarSign,
+  C2: Cpu,
+  C3: MemoryStick,
+  C4: HardDrive,
+  C5: Weight,
+};
+
 export default function DashboardPage() {
+  const { isAdmin } = useRole();
   const [stats, setStats] = useState<Stats>({
     totalLaptops: 0,
     totalBrands: 0,
     totalCriteria: 0,
     totalHistory: 0,
   });
+  const [criteria, setCriteria] = useState<CriteriaItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    async function loadStats() {
+    async function loadDashboard() {
       try {
-        const res = await fetch("/api/stats");
-        const data = await res.json();
-        setStats(data);
+        const [statsRes, criteriaRes] = await Promise.all([
+          fetch("/api/stats"),
+          fetch("/api/criteria"),
+        ]);
+        const statsData = await statsRes.json();
+        const criteriaData = await criteriaRes.json();
+        setStats(statsData);
+        setCriteria(criteriaData.criteria ?? []);
       } catch (e) {
-        console.error("Failed to load stats", e);
+        console.error("Failed to load dashboard", e);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     }
-    loadStats();
+    loadDashboard();
   }, []);
 
   const statCards = [
@@ -79,29 +107,105 @@ export default function DashboardPage() {
     },
   ];
 
+  const guestModules = [
+    {
+      href: "/laptops",
+      label: "Data Laptop",
+      desc: "Telusuri, cari & filter katalog spesifikasi laptop",
+      Icon: Database,
+      badge: "Katalog",
+      accent: "bg-[#EAE8E1]",
+    },
+    {
+      href: "/recommendation",
+      label: "Rekomendasi Laptop",
+      desc: "Cari peringkat laptop terbaik sesuai kebutuhan & anggaran",
+      Icon: Star,
+      badge: "Utama",
+      accent: "bg-[#F4D35E]",
+    },
+    {
+      href: "/history",
+      label: "Riwayat Pencarian",
+      desc: "Lihat hasil rekomendasi yang pernah dijalankan",
+      Icon: Clock,
+      badge: "Log",
+      accent: "bg-[#B8E0D2]",
+    },
+  ];
+
+  const adminModules = [
+    ...guestModules,
+    {
+      href: "/criteria",
+      label: "Kriteria & Preset",
+      desc: "Kelola bobot C1–C5 dan preset profil SAW",
+      Icon: SlidersHorizontal,
+      badge: "Admin",
+      accent: "bg-[#C9B8F5]",
+    },
+    {
+      href: "/reports",
+      label: "Laporan Sistem",
+      desc: "Analitik dataset, aktivitas terbaru & metrik SAW",
+      Icon: BarChart2,
+      badge: "Analitik",
+      accent: "bg-[#FF9B85]",
+    },
+    {
+      href: "/settings",
+      label: "Pengaturan & Import",
+      desc: "Seed database otomatis & unggah dataset CSV",
+      Icon: Settings,
+      badge: "Data",
+      accent: "bg-[#EAE8E1]",
+    },
+  ];
+
+  const modules = isAdmin ? adminModules : guestModules;
+  const displayCriteria: CriteriaItem[] =
+    criteria.length > 0
+      ? criteria
+      : DEFAULT_CRITERIA.map((c) => ({
+          code: c.code,
+          name: c.name,
+          weight: c.weight,
+          attrType: c.attrType,
+          description: c.description,
+        }));
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-8">
+    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-7">
       {/* Page Header */}
       <div className="bg-[#FFFFFF] border-2 border-[#171717] rounded-[10px] shadow-[6px_6px_0px_#171717] p-6 md:p-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-[#F4D35E] border border-[#171717] rounded-[4px] font-['Space_Grotesk',sans-serif] text-xs font-bold uppercase tracking-wider text-[#171717] mb-3">
-              <Star size={12} strokeWidth={2.5} fill="#171717" /> Sistem Pendukung Keputusan
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-[#F4D35E] border border-[#171717] rounded-[4px] font-['Space_Grotesk',sans-serif] text-xs font-bold uppercase tracking-wider text-[#171717]">
+                <Star size={12} strokeWidth={2.5} fill="#171717" /> Sistem Pendukung Keputusan
+              </div>
+              <span
+                className={`neo-badge ${
+                  isAdmin ? "bg-[#C9B8F5] text-[#171717]" : "bg-[#B8E0D2] text-[#171717]"
+                }`}
+              >
+                {isAdmin ? "Mode Admin" : "Mode Guest"}
+              </span>
             </div>
             <h1 className="font-['Space_Grotesk',sans-serif] text-2xl md:text-4xl font-extrabold text-[#171717] uppercase tracking-tight leading-tight">
               Rekomendasi Laptop Terbaik
             </h1>
             <p className="font-['Inter',sans-serif] text-sm md:text-base text-[#666666] mt-2 max-w-2xl">
               Evaluasi multikriteria berbasis metode{" "}
-              <strong className="text-[#171717]">Simple Additive Weighting (SAW)</strong> untuk membantu Anda menemukan laptop ideal berdasarkan kebutuhan dan anggaran.
+              <strong className="text-[#171717]">Simple Additive Weighting (SAW)</strong> untuk menemukan laptop paling sesuai berdasarkan kebutuhan dan anggaran.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <Link
               href="/recommendation"
               className="neo-btn-primary px-6 py-3 text-sm inline-flex items-center gap-2"
             >
-              <Star size={14} strokeWidth={2.5} /> Mulai Hitung SAW
+              <Star size={14} strokeWidth={2.5} /> Cari Rekomendasi
             </Link>
           </div>
         </div>
@@ -109,9 +213,9 @@ export default function DashboardPage() {
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
-        {statCards.map((card, i) => (
+        {statCards.map((card) => (
           <div
-            key={i}
+            key={card.label}
             className="bg-[#FFFFFF] border-2 border-[#171717] rounded-[8px] shadow-[4px_4px_0px_#171717] p-5 hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[2px_2px_0px_#171717] transition-all"
           >
             <div className="flex items-center justify-between mb-3">
@@ -138,45 +242,15 @@ export default function DashboardPage() {
       <div>
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-['Space_Grotesk',sans-serif] text-lg md:text-xl font-bold text-[#171717] uppercase tracking-wide">
-            Akses Cepat Modul
+            {isAdmin ? "Semua Modul Admin" : "Menu Utama Guest"}
           </h2>
           <span className="font-['Space_Grotesk',sans-serif] text-xs font-bold text-[#666666] uppercase">
-            Fitur Utama
+            {modules.length} Modul
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[
-            {
-              href: "/laptops",
-              label: "Data Laptop",
-              desc: "Telusuri, filter & kelola katalog dataset laptop",
-              Icon: Database,
-              badge: "Dataset",
-            },
-            {
-              href: "/criteria",
-              label: "Kriteria SAW",
-              desc: "Atur bobot kriteria C1 s/d C5 sesuai kebutuhan",
-              Icon: SlidersHorizontal,
-              badge: "Bobot",
-            },
-            {
-              href: "/recommendation",
-              label: "Kalkulasi Rekomendasi",
-              desc: "Pilih profil atau kustomisasi bobot untuk ranking",
-              Icon: Star,
-              accent: "bg-[#F4D35E]",
-              badge: "SAW Core",
-            },
-            {
-              href: "/history",
-              label: "Riwayat Sesi",
-              desc: "Periksa kembali kalkulasi dan ranking terdahulu",
-              Icon: Clock,
-              badge: "Log",
-            },
-          ].map((action) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {modules.map((action) => (
             <Link
               key={action.href}
               href={action.href}
@@ -184,7 +258,7 @@ export default function DashboardPage() {
             >
               <div>
                 <div className="flex items-start justify-between mb-3">
-                  <div className={`w-10 h-10 ${action.accent ?? "bg-[#EAE8E1]"} border-2 border-[#171717] rounded-[6px] shadow-[2px_2px_0px_#171717] flex items-center justify-center`}>
+                  <div className={`w-10 h-10 ${action.accent} border-2 border-[#171717] rounded-[6px] shadow-[2px_2px_0px_#171717] flex items-center justify-center`}>
                     <action.Icon size={18} strokeWidth={2.5} />
                   </div>
                   <span className="neo-badge bg-[#EAE8E1] text-[#171717]">
@@ -207,97 +281,81 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* 5 Kriteria Quick Overview */}
+      {/* 5 Kriteria Overview */}
       <div className="bg-[#FFFFFF] border-2 border-[#171717] rounded-[8px] shadow-[4px_4px_0px_#171717] p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <div>
             <h3 className="font-['Space_Grotesk',sans-serif] text-base font-bold text-[#171717] uppercase tracking-wide">
-              5 Kriteria Penilaian SAW
+              Kriteria Penilaian Aktif
             </h3>
             <p className="font-['Inter',sans-serif] text-xs text-[#666666]">
-              Setiap alternatif laptop dinilai berdasarkan matriks normalisasi berikut
+              Parameter utama yang digunakan dalam pemeringkatan laptop
             </p>
           </div>
-          <Link
-            href="/criteria"
-            className="neo-btn-secondary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 self-start"
-          >
-            <span>Atur Bobot</span> →
-          </Link>
+          {isAdmin ? (
+            <Link
+              href="/criteria"
+              className="neo-btn-secondary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 self-start"
+            >
+              <span>Kelola Bobot &amp; Preset</span> →
+            </Link>
+          ) : (
+            <Link
+              href="/login"
+              className="neo-btn-secondary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 self-start"
+            >
+              <ShieldCheck size={13} /> <span>Login Admin untuk Kelola</span>
+            </Link>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {[
-            { code: "C1", name: "Harga", type: "Cost", defaultWeight: "30%", desc: "Semakin murah semakin baik", color: "bg-[#FF9B85]", Icon: DollarSign },
-            { code: "C2", name: "Performa CPU", type: "Benefit", defaultWeight: "25%", desc: "Skor heuristik performa prosesor", color: "bg-[#B8E0D2]", Icon: Cpu },
-            { code: "C3", name: "Kapasitas RAM", type: "Benefit", defaultWeight: "20%", desc: "Multitasking & kelancaran aplikasi", color: "bg-[#B8E0D2]", Icon: MemoryStick },
-            { code: "C4", name: "Kapasitas Storage", type: "Benefit", defaultWeight: "15%", desc: "Penyimpanan SSD / HDD (GB)", color: "bg-[#B8E0D2]", Icon: HardDrive },
-            { code: "C5", name: "Berat Laptop", type: "Cost", defaultWeight: "10%", desc: "Semakin ringan semakin portabel", color: "bg-[#FF9B85]", Icon: Weight },
-          ].map((c) => (
-            <div
-              key={c.code}
-              className="bg-[#F8F7F2] border-2 border-[#171717] rounded-[6px] p-3.5 flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="font-['Space_Grotesk',sans-serif] font-bold text-xs px-2 py-0.5 bg-[#FFFFFF] border border-[#171717] rounded-[4px]">
-                    {c.code}
-                  </span>
-                  <span
-                    className={`font-['Space_Grotesk',sans-serif] text-[10px] font-bold px-2 py-0.5 border border-[#171717] rounded-[4px] ${c.color}`}
+          {displayCriteria.map((c) => {
+            const Icon = CRITERIA_ICONS[c.code] ?? BarChart2;
+            const isCost = c.attrType === "cost";
+            return (
+              <div
+                key={c.code}
+                className="bg-[#F8F7F2] border-2 border-[#171717] rounded-[6px] p-3.5 flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="font-['Space_Grotesk',sans-serif] font-bold text-xs px-2 py-0.5 bg-[#FFFFFF] border border-[#171717] rounded-[4px]">
+                      {c.code}
+                    </span>
+                    <span
+                      className={`font-['Space_Grotesk',sans-serif] text-[10px] font-bold px-2 py-0.5 border border-[#171717] rounded-[4px] uppercase ${
+                        isCost ? "bg-[#FF9B85]" : "bg-[#B8E0D2]"
+                      }`}
+                    >
+                      {c.attrType}
+                    </span>
+                  </div>
+                  <div
+                    className={`w-7 h-7 ${
+                      isCost ? "bg-[#FF9B85]" : "bg-[#B8E0D2]"
+                    } border border-[#171717] rounded-[4px] flex items-center justify-center mb-1.5`}
                   >
-                    {c.type}
+                    <Icon size={14} strokeWidth={2.5} />
+                  </div>
+                  <h4 className="font-['Space_Grotesk',sans-serif] font-bold text-sm text-[#171717] mb-1">
+                    {c.name}
+                  </h4>
+                  {c.description && (
+                    <p className="font-['Inter',sans-serif] text-[11px] text-[#666666] leading-snug line-clamp-2">
+                      {c.description}
+                    </p>
+                  )}
+                </div>
+                <div className="mt-3 pt-2 border-t border-[#D6D3CB] flex items-center justify-between text-xs">
+                  <span className="text-[#666666] text-[11px]">Bobot Sistem</span>
+                  <span className="font-['Space_Grotesk',sans-serif] font-bold text-[#171717]">
+                    {(c.weight * 100).toFixed(0)}%
                   </span>
                 </div>
-                <div className={`w-7 h-7 ${c.color} border border-[#171717] rounded-[4px] flex items-center justify-center mb-1.5`}>
-                  <c.Icon size={14} strokeWidth={2.5} />
-                </div>
-                <h4 className="font-['Space_Grotesk',sans-serif] font-bold text-sm text-[#171717] mb-1">
-                  {c.name}
-                </h4>
-                <p className="font-['Inter',sans-serif] text-[11px] text-[#666666] leading-snug">
-                  {c.desc}
-                </p>
               </div>
-              <div className="mt-3 pt-2 border-t border-[#D6D3CB] flex items-center justify-between text-xs">
-                <span className="text-[#666666] text-[11px]">Bobot Default</span>
-                <span className="font-['Space_Grotesk',sans-serif] font-bold text-[#171717]">
-                  {c.defaultWeight}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Featured CTA Banner */}
-      <div className="bg-[#F4D35E] border-2 border-[#171717] rounded-[10px] shadow-[6px_6px_0px_#171717] p-6 md:p-8">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="max-w-xl">
-            <span className="neo-badge bg-[#FFFFFF] text-[#171717] mb-2">
-              Langkah Berikutnya
-            </span>
-            <h3 className="font-['Space_Grotesk',sans-serif] text-xl md:text-2xl font-black text-[#171717] uppercase tracking-tight">
-              Ingin Menemukan Laptop Paling Tepat?
-            </h3>
-            <p className="font-['Inter',sans-serif] text-xs md:text-sm text-[#171717]/85 mt-2 leading-relaxed">
-              Gunakan wizard rekomendasi interaktif kami. Anda bisa memilih profil siap pakai seperti Kuliah Umum, Pemrograman, Desain Grafis, Gaming, atau menyesuaikan preferensi sendiri.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <Link
-              href="/recommendation"
-              className="neo-btn-primary px-6 py-3.5 text-sm inline-flex items-center gap-2 shadow-[3px_3px_0px_#171717]"
-            >
-              <Star size={16} fill="#F4D35E" stroke="#171717" /> Mulai Rekomendasi Sekarang
-            </Link>
-            <Link
-              href="/reports"
-              className="neo-btn-secondary px-5 py-3.5 text-sm inline-flex items-center gap-1.5"
-            >
-              Lihat Laporan
-            </Link>
-          </div>
+            );
+          })}
         </div>
       </div>
     </div>

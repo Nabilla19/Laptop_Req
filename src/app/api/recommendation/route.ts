@@ -10,15 +10,19 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { EURO_TO_IDR, WEIGHT_PRESETS, type PresetKey } from "@/lib/constants";
+import { getSession } from "@/lib/auth";
 import {
   calculateSAWScores,
   filterByBudget,
+  generateExplanation,
   type CriteriaConfig,
   type LaptopValues,
 } from "@/lib/saw-calculator";
 
 export async function POST(request: NextRequest) {
   try {
+    const session = await getSession();
     const body = await request.json();
     const {
       budgetMax,
@@ -43,15 +47,37 @@ export async function POST(request: NextRequest) {
 
     if (criteriaRows.length === 0) {
       return NextResponse.json(
-        { error: "Kriteria belum diatur. Jalankan seed terlebih dahulu." },
+        { error: "Kriteria belum diatur. Admin perlu menjalankan seed terlebih dahulu." },
         { status: 400 }
       );
     }
 
-    // Jika ada custom weights dari request, override bobot dari DB
+    // Tentukan bobot yang dipakai:
+    // 1. Jika Admin mengirim customWeights -> pakai customWeights
+    // 2. Jika usageType adalah preset (bukan "system" / null) -> cari di DB WeightPreset lalu fallback WEIGHT_PRESETS
+    // 3. Default -> pakai bobot Criteria aktif dari DB
+    let resolvedWeights: Record<string, number> | null = null;
+    let presetLabel: string | null = usageType ?? null;
+
+    if (customWeights && session.isAdmin) {
+      resolvedWeights = customWeights;
+      presetLabel = usageType ?? "custom";
+    } else if (usageType && usageType !== "system") {
+      const dbPreset = await prisma.weightPreset.findUnique({
+        where: { name: usageType },
+      });
+      if (dbPreset) {
+        resolvedWeights = JSON.parse(dbPreset.weights) as Record<string, number>;
+        presetLabel = dbPreset.name;
+      } else if (usageType in WEIGHT_PRESETS) {
+        resolvedWeights = { ...WEIGHT_PRESETS[usageType as PresetKey].weights };
+        presetLabel = usageType;
+      }
+    }
+
     const criteriaConfig: CriteriaConfig[] = criteriaRows.map((c) => ({
       code: c.code,
-      weight: customWeights?.[c.code] ?? c.weight,
+      weight: resolvedWeights?.[c.code] ?? c.weight,
       attrType: c.attrType as "benefit" | "cost",
     }));
 
@@ -72,6 +98,8 @@ export async function POST(request: NextRequest) {
         id: true,
         company: true,
         product: true,
+        typeName: true,
+        cpu: true,
         priceEuros: true,
         cpuScore: true,
         ram: true,
@@ -86,6 +114,10 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    const laptopMetaMap = new Map(
+      laptopRows.map((l) => [l.id, { typeName: l.typeName, cpu: l.cpu }])
+    );
 
     const laptops: LaptopValues[] = laptopRows.map((l) => ({
       id: l.id,
@@ -104,7 +136,9 @@ export async function POST(request: NextRequest) {
     if (filtered.length === 0) {
       return NextResponse.json(
         {
-          error: `Tidak ada laptop dalam anggaran Rp${(budgetMax! * 17000).toLocaleString("id-ID")}. Coba naikkan anggaran.`,
+          error: `Tidak ada laptop dalam anggaran Rp${Math.round(
+            (budgetMax ?? 0) * EURO_TO_IDR
+          ).toLocaleString("id-ID")}. Coba naikkan anggaran.`,
         },
         { status: 400 }
       );
@@ -112,9 +146,8 @@ export async function POST(request: NextRequest) {
 
     // ─── 4. Hitung SAW ────────────────────────────────────────────────────────
     const result = calculateSAWScores(filtered, criteriaConfig);
-
-    // Ambil top N
-    const topAlternatives = result.alternatives.slice(0, Math.min(topN, result.alternatives.length));
+    const safeTopN = Math.min(Math.max(1, Number(topN) || 10), 50, result.alternatives.length);
+    const topAlternatives = result.alternatives.slice(0, safeTopN);
 
     // ─── 5. Simpan ke history ─────────────────────────────────────────────────
     const weightsSnapshot = JSON.stringify(result.weightsUsed);
@@ -122,12 +155,12 @@ export async function POST(request: NextRequest) {
     const history = await prisma.recommendationHistory.create({
       data: {
         budgetMax: budgetMax ?? null,
-        usageType: usageType ?? null,
+        usageType: presetLabel,
         screenPref: screenPref ?? null,
         priorityPref: priorityPref ?? null,
         weightsUsed: weightsSnapshot,
         totalAlternatives: result.totalAlternatives,
-        presetUsed: usageType ?? null,
+        presetUsed: presetLabel,
         items: {
           create: topAlternatives.map((alt) => ({
             laptopId: alt.id,
@@ -137,14 +170,6 @@ export async function POST(request: NextRequest) {
             weightedValues: JSON.stringify(alt.weightedValues),
             rawValues: JSON.stringify(alt.rawValues),
           })),
-        },
-      },
-      include: {
-        items: {
-          include: {
-            laptop: true,
-          },
-          orderBy: { rank: "asc" },
         },
       },
     });
@@ -159,16 +184,22 @@ export async function POST(request: NextRequest) {
       maxValues: result.maxValues,
       minValues: result.minValues,
       criteriaConfig: result.criteriaConfig,
-      results: topAlternatives.map((alt) => ({
-        rank: alt.rank,
-        sawScore: alt.sawScore,
-        id: alt.id,
-        company: alt.company,
-        product: alt.product,
-        rawValues: alt.rawValues,
-        normalizedValues: alt.normalizedValues,
-        weightedValues: alt.weightedValues,
-      })),
+      results: topAlternatives.map((alt) => {
+        const meta = laptopMetaMap.get(alt.id);
+        return {
+          rank: alt.rank,
+          sawScore: alt.sawScore,
+          id: alt.id,
+          company: alt.company,
+          product: alt.product,
+          typeName: meta?.typeName ?? null,
+          cpu: meta?.cpu ?? null,
+          explanation: generateExplanation(alt, criteriaConfig, alt.rank, result.totalAlternatives),
+          rawValues: alt.rawValues,
+          normalizedValues: alt.normalizedValues,
+          weightedValues: alt.weightedValues,
+        };
+      }),
     });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -183,8 +214,8 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get("page") ?? "1");
-    const limit = parseInt(searchParams.get("limit") ?? "10");
+    const page = Math.max(1, parseInt(searchParams.get("page") ?? "1") || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") ?? "10") || 10));
     const skip = (page - 1) * limit;
 
     const [histories, total] = await Promise.all([

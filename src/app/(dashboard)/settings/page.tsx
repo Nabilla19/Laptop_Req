@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Settings,
   Sprout,
@@ -9,6 +9,12 @@ import {
   FileSpreadsheet,
   Paperclip,
   Upload,
+  History,
+  ShieldCheck,
+  Plus,
+  Trash2,
+  KeyRound,
+  X,
 } from "lucide-react";
 
 type SeedStatus = "idle" | "loading" | "success" | "error";
@@ -17,6 +23,25 @@ interface SeedResult {
   message: string;
   summary: { totalRows: number; imported: number; skipped: number; failed: number };
   batchId: string;
+}
+
+interface ImportBatchRow {
+  id: string;
+  filename: string;
+  totalRows: number;
+  imported: number;
+  failed: number;
+  skipped: number;
+  createdAt: string;
+}
+
+interface AdminUserRow {
+  id: string;
+  username: string;
+  name: string;
+  role: string;
+  isActive: boolean;
+  createdAt: string;
 }
 
 export default function SettingsPage() {
@@ -28,6 +53,103 @@ export default function SettingsPage() {
   const [importStatus, setImportStatus] = useState<SeedStatus>("idle");
   const [importResult, setImportResult] = useState<SeedResult | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [batches, setBatches] = useState<ImportBatchRow[]>([]);
+  const [admins, setAdmins] = useState<AdminUserRow[]>([]);
+  const [adminModal, setAdminModal] = useState<"create" | "password" | null>(null);
+  const [targetAdmin, setTargetAdmin] = useState<AdminUserRow | null>(null);
+  const [adminUsername, setAdminUsername] = useState("");
+  const [adminName, setAdminName] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [savingAdmin, setSavingAdmin] = useState(false);
+
+  const loadBatches = useCallback(async () => {
+    try {
+      const res = await fetch("/api/import");
+      if (!res.ok) return;
+      const data = await res.json();
+      setBatches(data.batches ?? []);
+    } catch {
+      // Abaikan jika gagal memuat riwayat batch
+    }
+  }, []);
+
+  const loadAdmins = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admins");
+      if (!res.ok) return;
+      const data = await res.json();
+      setAdmins(data.data ?? []);
+    } catch {
+      // Abaikan jika gagal memuat admin
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/import")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.batches) {
+          setBatches(data.batches);
+        }
+      })
+      .catch(() => {});
+    fetch("/api/admins")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.data) {
+          setAdmins(data.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSaveAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAdmin(true);
+    try {
+      const isCreate = adminModal === "create";
+      const url = isCreate ? "/api/admins" : `/api/admins/${targetAdmin?.id}`;
+      const method = isCreate ? "POST" : "PUT";
+      const body = isCreate
+        ? { username: adminUsername, name: adminName, password: adminPassword }
+        : { name: adminName, password: adminPassword };
+
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Gagal menyimpan akun admin");
+
+      setAdminModal(null);
+      setTargetAdmin(null);
+      setAdminUsername("");
+      setAdminName("");
+      setAdminPassword("");
+      void loadAdmins();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Terjadi kesalahan");
+    } finally {
+      setSavingAdmin(false);
+    }
+  };
+
+  const handleDeleteAdmin = async (admin: AdminUserRow) => {
+    if (!confirm(`Hapus akun admin "${admin.username}"?`)) return;
+    try {
+      const res = await fetch(`/api/admins/${admin.id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Gagal menghapus admin");
+      void loadAdmins();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Gagal menghapus");
+    }
+  };
 
   const handleSeed = async () => {
     setSeedStatus("loading");
@@ -39,6 +161,7 @@ export default function SettingsPage() {
       if (!res.ok) throw new Error(data.error ?? "Seed database gagal");
       setSeedResult(data);
       setSeedStatus("success");
+      loadBatches();
     } catch (err) {
       setSeedError(err instanceof Error ? err.message : "Seed database gagal");
       setSeedStatus("error");
@@ -58,6 +181,7 @@ export default function SettingsPage() {
       if (!res.ok) throw new Error(data.error ?? "Import file gagal");
       setImportResult(data);
       setImportStatus("success");
+      loadBatches();
     } catch (err) {
       setImportError(err instanceof Error ? err.message : "Import file gagal");
       setImportStatus("error");
@@ -303,6 +427,124 @@ export default function SettingsPage() {
           </div>
         </div>
 
+        {/* Riwayat Batch Import */}
+        <div className="bg-[#FFFFFF] border-2 border-[#171717] rounded-[8px] shadow-[4px_4px_0px_#171717] p-6">
+          <h3 className="font-['Space_Grotesk',sans-serif] text-sm font-bold text-[#171717] uppercase tracking-wide mb-3 flex items-center gap-2">
+            <History size={16} strokeWidth={2.5} /> Riwayat Import &amp; Seed Terakhir
+          </h3>
+          {batches.length === 0 ? (
+            <p className="text-xs text-[#666666]">Belum ada riwayat batch import.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="border-b-2 border-[#171717] bg-[#F8F7F2]">
+                    <th className="p-2 font-bold">Berkas</th>
+                    <th className="p-2 font-bold text-center">Total</th>
+                    <th className="p-2 font-bold text-center">Diimpor</th>
+                    <th className="p-2 font-bold text-center">Dilewati</th>
+                    <th className="p-2 font-bold text-center">Gagal</th>
+                    <th className="p-2 font-bold text-right">Waktu</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {batches.map((b) => (
+                    <tr key={b.id}>
+                      <td className="p-2 font-mono font-semibold">{b.filename}</td>
+                      <td className="p-2 text-center">{b.totalRows}</td>
+                      <td className="p-2 text-center font-bold text-[#171717]">{b.imported}</td>
+                      <td className="p-2 text-center">{b.skipped}</td>
+                      <td className="p-2 text-center">{b.failed}</td>
+                      <td className="p-2 text-right text-[#666666]">
+                        {new Date(b.createdAt).toLocaleString("id-ID")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Kelola Akun Admin */}
+        <div className="bg-[#FFFFFF] border-2 border-[#171717] rounded-[8px] shadow-[4px_4px_0px_#171717] p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 className="font-['Space_Grotesk',sans-serif] text-sm font-bold text-[#171717] uppercase tracking-wide flex items-center gap-2">
+                <ShieldCheck size={16} strokeWidth={2.5} /> Kelola Akun Admin
+              </h3>
+              <p className="font-['Inter',sans-serif] text-xs text-[#666666] mt-0.5">
+                Tambah admin baru, ubah nama/password, atau hapus akun admin yang tersimpan di database.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setAdminModal("create");
+                setTargetAdmin(null);
+                setAdminUsername("");
+                setAdminName("");
+                setAdminPassword("");
+              }}
+              className="neo-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 self-start sm:self-auto"
+            >
+              <Plus size={14} /> Tambah Admin
+            </button>
+          </div>
+
+          {admins.length === 0 ? (
+            <p className="text-xs text-[#666666] border border-dashed border-[#171717] rounded-[6px] p-4">
+              Belum ada akun admin di database (saat ini login menggunakan kredensial default di <code className="font-mono">.env</code>).
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="border-b-2 border-[#171717] bg-[#F8F7F2]">
+                    <th className="p-2.5 font-bold">Username</th>
+                    <th className="p-2.5 font-bold">Nama</th>
+                    <th className="p-2.5 font-bold text-center">Status</th>
+                    <th className="p-2.5 font-bold text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {admins.map((a) => (
+                    <tr key={a.id}>
+                      <td className="p-2.5 font-mono font-bold">{a.username}</td>
+                      <td className="p-2.5">{a.name}</td>
+                      <td className="p-2.5 text-center">
+                        <span className={`neo-badge ${a.isActive ? "bg-[#B8E0D2]" : "bg-[#FF9B85]"}`}>
+                          {a.isActive ? "Aktif" : "Nonaktif"}
+                        </span>
+                      </td>
+                      <td className="p-2.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => {
+                              setAdminModal("password");
+                              setTargetAdmin(a);
+                              setAdminName(a.name);
+                              setAdminPassword("");
+                            }}
+                            className="neo-btn-accent px-2.5 py-1 text-[11px] inline-flex items-center gap-1"
+                          >
+                            <KeyRound size={12} /> Ubah
+                          </button>
+                          <button
+                            onClick={() => handleDeleteAdmin(a)}
+                            className="neo-btn-coral px-2.5 py-1 text-[11px] inline-flex items-center gap-1"
+                          >
+                            <Trash2 size={12} /> Hapus
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
         {/* About Card */}
         <div className="bg-[#FFFFFF] border-2 border-[#171717] rounded-[8px] shadow-[4px_4px_0px_#171717] p-6">
           <h3 className="font-['Space_Grotesk',sans-serif] text-sm font-bold text-[#171717] uppercase tracking-wide mb-2">
@@ -313,6 +555,91 @@ export default function SettingsPage() {
           </p>
         </div>
       </div>
+
+      {/* Modal Tambah / Edit Admin */}
+      {adminModal && (
+        <div className="fixed inset-0 bg-[#171717]/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-[#FFFFFF] border-2 border-[#171717] rounded-[8px] shadow-[6px_6px_0px_#171717] max-w-md w-full p-6">
+            <div className="flex items-center justify-between pb-3 border-b-2 border-[#171717] mb-4">
+              <h3 className="font-['Space_Grotesk',sans-serif] text-base font-bold text-[#171717] uppercase">
+                {adminModal === "create"
+                  ? "Tambah Akun Admin Baru"
+                  : `Ubah Akun (${targetAdmin?.username})`}
+              </h3>
+              <button
+                onClick={() => setAdminModal(null)}
+                className="w-7 h-7 bg-[#EAE8E1] border border-[#171717] rounded-[4px] flex items-center justify-center"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAdmin} className="space-y-4">
+              {adminModal === "create" && (
+                <div>
+                  <label className="font-['Space_Grotesk',sans-serif] text-xs font-bold block mb-1">
+                    Username *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={adminUsername}
+                    onChange={(e) => setAdminUsername(e.target.value)}
+                    placeholder="Contoh: admin2"
+                    className="neo-input w-full"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="font-['Space_Grotesk',sans-serif] text-xs font-bold block mb-1">
+                  Nama Lengkap *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={adminName}
+                  onChange={(e) => setAdminName(e.target.value)}
+                  placeholder="Administrator SPK"
+                  className="neo-input w-full"
+                />
+              </div>
+
+              <div>
+                <label className="font-['Space_Grotesk',sans-serif] text-xs font-bold block mb-1">
+                  {adminModal === "create" ? "Password (min 6 karakter) *" : "Password Baru (kosongkan jika tidak diubah)"}
+                </label>
+                <input
+                  type="password"
+                  required={adminModal === "create"}
+                  minLength={adminModal === "create" ? 6 : undefined}
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="neo-input w-full"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t-2 border-[#171717]">
+                <button
+                  type="button"
+                  onClick={() => setAdminModal(null)}
+                  className="neo-btn-secondary px-4 py-2 text-xs font-bold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAdmin}
+                  className="neo-btn-primary px-5 py-2 text-xs font-bold"
+                >
+                  {savingAdmin ? "Menyimpan..." : "Simpan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

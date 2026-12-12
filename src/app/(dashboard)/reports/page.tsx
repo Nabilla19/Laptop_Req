@@ -53,6 +53,8 @@ function formatDate(iso: string) {
 }
 
 const USAGE_LABELS: Record<string, string> = {
+  system: "Standar Sistem",
+  custom: "Kustom Admin",
   kuliah_umum: "Kuliah Umum",
   pemrograman: "Pemrograman",
   desain_grafis: "Desain Grafis",
@@ -74,12 +76,12 @@ export default function ReportsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const fetchStats = useCallback(async () => {
-    setLoading(true);
     try {
       const res = await fetch("/api/stats");
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Gagal memuat laporan");
       setStats(data);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat laporan");
     } finally {
@@ -88,8 +90,26 @@ export default function ReportsPage() {
   }, []);
 
   useEffect(() => {
-    fetchStats();
-  }, [fetchStats]);
+    let active = true;
+    async function load() {
+      try {
+        const res = await fetch("/api/stats");
+        const data = await res.json();
+        if (!active) return;
+        if (!res.ok) throw new Error(data.error ?? "Gagal memuat laporan");
+        setStats(data);
+        setError(null);
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : "Gagal memuat laporan");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
@@ -108,7 +128,10 @@ export default function ReportsPage() {
             </p>
           </div>
           <button
-            onClick={fetchStats}
+            onClick={() => {
+              setLoading(true);
+              void fetchStats();
+            }}
             className="neo-btn-secondary px-4 py-2.5 text-xs font-bold inline-flex items-center gap-2 self-start md:self-auto"
           >
             <RotateCcw size={14} /> Segarkan Data

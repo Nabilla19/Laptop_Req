@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { CRITERIA_NAMES, formatEuro } from "@/lib/constants";
+import { useRole } from "../components/RoleContext";
 import {
   FileText,
   AlertTriangle,
@@ -18,6 +19,7 @@ import {
   Palette,
   Gamepad2,
   Plane,
+  ShieldCheck,
 } from "lucide-react";
 
 interface HistoryItem {
@@ -53,6 +55,8 @@ interface Pagination {
 }
 
 const USAGE_LABELS: Record<string, string> = {
+  system: "Standar Sistem",
+  custom: "Kustom Admin",
   kuliah_umum: "Kuliah Umum",
   pemrograman: "Pemrograman",
   desain_grafis: "Desain Grafis",
@@ -61,6 +65,7 @@ const USAGE_LABELS: Record<string, string> = {
 };
 
 const USAGE_ICONS: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
+  system: ShieldCheck,
   kuliah_umum: GraduationCap,
   pemrograman: Laptop,
   desain_grafis: Palette,
@@ -79,6 +84,7 @@ function formatDate(iso: string) {
 }
 
 export default function HistoryPage() {
+  const { isAdmin } = useRole();
   const [histories, setHistories] = useState<HistoryEntry[]>([]);
   const [pagination, setPagination] = useState<Pagination | null>(null);
   const [page, setPage] = useState(1);
@@ -87,33 +93,37 @@ export default function HistoryPage() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
-  const fetchHistory = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/history?page=${page}&limit=10`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Gagal memuat riwayat");
-      setHistories(data.data);
-      setPagination(data.pagination);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Terjadi kesalahan");
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const res = await fetch(`/api/history?page=${page}&limit=10`);
+        const data = await res.json();
+        if (!active) return;
+        if (!res.ok) throw new Error(data.error ?? "Gagal memuat riwayat");
+        setHistories(data.data);
+        setPagination(data.pagination);
+        setError(null);
+      } catch (err: unknown) {
+        if (active) setError(err instanceof Error ? err.message : "Terjadi kesalahan");
+      } finally {
+        if (active) setLoading(false);
+      }
     }
+    void load();
+    return () => {
+      active = false;
+    };
   }, [page]);
 
-  useEffect(() => {
-    fetchHistory();
-  }, [fetchHistory]);
-
   const handleDelete = async (id: string) => {
+    if (!isAdmin) return;
     if (!confirm("Hapus riwayat sesi kalkulasi ini? Data rekomendasi terkait akan dihapus.")) return;
     setDeleting(id);
     try {
       const res = await fetch(`/api/history/${id}`, { method: "DELETE" });
+      const data = await res.json();
       if (!res.ok) {
-        const data = await res.json();
         throw new Error(data.error ?? "Gagal menghapus riwayat");
       }
       setHistories((prev) => prev.filter((h) => h.id !== id));
@@ -131,21 +141,30 @@ export default function HistoryPage() {
       <div className="bg-[#FFFFFF] border-2 border-[#171717] rounded-[10px] shadow-[6px_6px_0px_#171717] p-6 md:p-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-[#F4D35E] border border-[#171717] rounded-[4px] font-['Space_Grotesk',sans-serif] text-xs font-bold uppercase tracking-wider text-[#171717] mb-2">
-              <FileText size={14} strokeWidth={2.5} /> Log Aktivitas
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-[#F4D35E] border border-[#171717] rounded-[4px] font-['Space_Grotesk',sans-serif] text-xs font-bold uppercase tracking-wider text-[#171717]">
+                <FileText size={14} strokeWidth={2.5} /> Log Aktivitas
+              </div>
+              <span
+                className={`neo-badge ${
+                  isAdmin ? "bg-[#C9B8F5] text-[#171717]" : "bg-[#B8E0D2] text-[#171717]"
+                }`}
+              >
+                {isAdmin ? "Admin (Dapat Menghapus)" : "Mode Guest (Lihat Saja)"}
+              </span>
             </div>
             <h1 className="font-['Space_Grotesk',sans-serif] text-2xl md:text-3xl font-extrabold text-[#171717] uppercase tracking-tight">
               Riwayat Sesi Rekomendasi
             </h1>
             <p className="font-['Inter',sans-serif] text-xs md:text-sm text-[#666666] mt-1 max-w-2xl">
-              Arsip seluruh kalkulasi SAW yang telah dieksekusi sebelumnya. Periksa bobot yang digunakan dan daftar laptop pemenang rekomendasi.
+              Arsip seluruh kalkulasi rekomendasi SAW yang telah dijalankan. Periksa profil bobot dan daftar laptop pemenang rekomendasi.
             </p>
           </div>
           <Link
             href="/recommendation"
             className="neo-btn-primary px-5 py-2.5 text-xs inline-flex items-center gap-2 self-start md:self-auto"
           >
-            <Star size={14} fill="#F4D35E" stroke="#171717" /> Jalankan Kalkulasi Baru
+            <Star size={14} fill="#F4D35E" stroke="#171717" /> Cari Rekomendasi Baru
           </Link>
         </div>
       </div>
@@ -193,13 +212,11 @@ export default function HistoryPage() {
                 key={entry.id}
                 className="bg-[#FFFFFF] border-2 border-[#171717] rounded-[8px] shadow-[4px_4px_0px_#171717] overflow-hidden transition-all"
               >
-                {/* Entry Summary Card Header */}
                 <button
                   onClick={() => setExpanded(isExpanded ? null : entry.id)}
                   className="w-full text-left p-4 md:p-5 hover:bg-[#F8F7F2] transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4"
                 >
                   <div className="flex items-start md:items-center gap-3.5">
-                    {/* Rank 1 Badge */}
                     <div className="w-10 h-10 bg-[#F4D35E] border-2 border-[#171717] shadow-[2px_2px_0px_#171717] rounded-[6px] flex items-center justify-center shrink-0">
                       <span className="font-['Space_Grotesk',sans-serif] font-black text-sm text-[#171717]">
                         #{entry.items[0]?.rank ?? "1"}
@@ -249,10 +266,8 @@ export default function HistoryPage() {
                   </div>
                 </button>
 
-                {/* Expanded Details */}
                 {isExpanded && (
                   <div className="border-t-2 border-[#171717] bg-[#F8F7F2] p-4 md:p-6 space-y-5">
-                    {/* Weight Breakdown */}
                     <div>
                       <h4 className="font-['Space_Grotesk',sans-serif] text-xs font-bold uppercase tracking-wider text-[#666666] mb-2.5">
                         Bobot Kriteria yang Digunakan
@@ -274,7 +289,6 @@ export default function HistoryPage() {
                       </div>
                     </div>
 
-                    {/* Top Result Items */}
                     <div>
                       <h4 className="font-['Space_Grotesk',sans-serif] text-xs font-bold uppercase tracking-wider text-[#666666] mb-2.5">
                         Top {entry.items.length} Laptop Terpilih
@@ -291,7 +305,7 @@ export default function HistoryPage() {
                                   item.rank === 1
                                     ? "bg-[#F4D35E]"
                                     : item.rank === 2
-                                    ? "bg-[#EAE8E1]"
+                                    ? "bg-[#B8E0D2]"
                                     : item.rank === 3
                                     ? "bg-[#FF9B85]"
                                     : "bg-[#FFFFFF]"
@@ -326,17 +340,18 @@ export default function HistoryPage() {
                       </div>
                     </div>
 
-                    {/* Delete Action */}
-                    <div className="flex justify-end pt-2 border-t border-[#D6D3CB]">
-                      <button
-                        onClick={() => handleDelete(entry.id)}
-                        disabled={deleting === entry.id}
-                        className="neo-btn-coral px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5"
-                      >
-                        <Trash2 size={14} />
-                        <span>{deleting === entry.id ? "Menghapus..." : "Hapus Riwayat Sesi Ini"}</span>
-                      </button>
-                    </div>
+                    {isAdmin && (
+                      <div className="flex justify-end pt-2 border-t border-[#D6D3CB]">
+                        <button
+                          onClick={() => handleDelete(entry.id)}
+                          disabled={deleting === entry.id}
+                          className="neo-btn-coral px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          <Trash2 size={14} />
+                          <span>{deleting === entry.id ? "Menghapus..." : "Hapus Riwayat Sesi Ini"}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -345,7 +360,6 @@ export default function HistoryPage() {
         </div>
       )}
 
-      {/* Pagination Controls */}
       {pagination && pagination.totalPages > 1 && (
         <div className="bg-[#FFFFFF] border-2 border-[#171717] rounded-[8px] shadow-[4px_4px_0px_#171717] p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="font-['Space_Grotesk',sans-serif] text-xs font-bold text-[#666666]">
@@ -353,14 +367,20 @@ export default function HistoryPage() {
           </p>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => {
+                setLoading(true);
+                setPage((p) => Math.max(1, p - 1));
+              }}
               disabled={page === 1}
               className="neo-btn-secondary px-3.5 py-1.5 text-xs font-bold disabled:opacity-40 inline-flex items-center gap-1.5"
             >
               <ArrowLeft size={14} /> Sebelumnya
             </button>
             <button
-              onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+              onClick={() => {
+                setLoading(true);
+                setPage((p) => Math.min(pagination.totalPages, p + 1));
+              }}
               disabled={page === pagination.totalPages}
               className="neo-btn-secondary px-3.5 py-1.5 text-xs font-bold disabled:opacity-40 inline-flex items-center gap-1.5"
             >
